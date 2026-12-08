@@ -174,6 +174,35 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
       }
 
       setIsLoaded(true);
+
+      // On native mobile, request notification permissions & sync any unscheduled active alarms
+      if (Platform.OS !== 'web') {
+        const granted = await requestNotificationPermissions();
+        if (!mounted) return;
+        const freshStatus = await getNotificationPermissionStatus();
+        if (!mounted) return;
+        setNotificationPermission(freshStatus);
+
+        if (granted) {
+          const needsSync = initialTasks.some(
+            (t) => t.alarmEnabled && t.time && (!t.notificationIds || t.notificationIds.length === 0)
+          );
+          if (needsSync) {
+            const synced = await Promise.all(
+              initialTasks.map(async (t) => {
+                if (t.alarmEnabled && t.time && (!t.notificationIds || t.notificationIds.length === 0)) {
+                  const ids = await scheduleTaskAlarms(t);
+                  return { ...t, notificationIds: ids };
+                }
+                return t;
+              })
+            );
+            if (!mounted) return;
+            setTasks(synced);
+            void saveTasksToStorage(synced);
+          }
+        }
+      }
     })();
 
     return () => {
@@ -306,8 +335,23 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
     const granted = await requestNotificationPermissions();
     const status = await getNotificationPermissionStatus();
     setNotificationPermission(status);
+
+    if (granted) {
+      // Sync all enabled alarms so starter/existing alarms immediately schedule natively
+      const updated = await Promise.all(
+        tasksRef.current.map(async (task) => {
+          if (task.alarmEnabled && task.time) {
+            const ids = await scheduleTaskAlarms(task);
+            return { ...task, notificationIds: ids };
+          }
+          return task;
+        })
+      );
+      persistTasks(updated);
+    }
+
     return granted;
-  }, []);
+  }, [persistTasks]);
 
   const addTask = useCallback(
     async (input: NewTaskInput): Promise<DailyTask> => {

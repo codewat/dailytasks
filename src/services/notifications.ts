@@ -124,6 +124,9 @@ export async function scheduleTaskAlarms(task: DailyTask): Promise<string[]> {
     title: `⏰ ${task.title}`,
     body: bodyPreview,
     sound: 'default',
+    priority: 'max',
+    vibrate: [0, 350, 200, 350, 200, 500],
+    color: '#E85D2A',
     interruptionLevel: 'timeSensitive',
     data: {
       type: 'task-alarm',
@@ -141,6 +144,7 @@ export async function scheduleTaskAlarms(task: DailyTask): Promise<string[]> {
           type: Notifications.SchedulableTriggerInputTypes.DAILY,
           hour,
           minute,
+          delivery: 'alarmClock',
           channelId: Platform.OS === 'android' ? ALARM_CHANNEL_ID : undefined,
         },
       });
@@ -157,6 +161,7 @@ export async function scheduleTaskAlarms(task: DailyTask): Promise<string[]> {
             weekday: expoWeekday,
             hour,
             minute,
+            delivery: 'alarmClock',
             channelId: Platform.OS === 'android' ? ALARM_CHANNEL_ID : undefined,
           },
         });
@@ -171,6 +176,7 @@ export async function scheduleTaskAlarms(task: DailyTask): Promise<string[]> {
           trigger: {
             type: Notifications.SchedulableTriggerInputTypes.DATE,
             date: targetDate,
+            delivery: 'alarmClock',
             channelId: Platform.OS === 'android' ? ALARM_CHANNEL_ID : undefined,
           },
         });

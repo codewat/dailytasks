@@ -9,11 +9,13 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "com.codewat.dailytasks",
       "infoPlist": {
         "UIBackgroundModes": ["remote-notification"]
       }
     },
     "android": {
+      "package": "com.codewat.dailytasks",
       "adaptiveIcon": {
         "backgroundColor": "#FFF3EE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -22,9 +24,12 @@
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
+        "POST_NOTIFICATIONS",
         "RECEIVE_BOOT_COMPLETED",
         "VIBRATE",
-        "SCHEDULE_EXACT_ALARM"
+        "SCHEDULE_EXACT_ALARM",
+        "USE_EXACT_ALARM",
+        "WAKE_LOCK"
       ]
     },
     "web": {
