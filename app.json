@@ -11,7 +11,9 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.codewat.dailytasks",
       "infoPlist": {
-        "UIBackgroundModes": ["remote-notification"]
+        "UIBackgroundModes": [
+          "remote-notification"
+        ]
       }
     },
     "android": {
@@ -41,9 +43,26 @@
       [
         "expo-notifications",
         {
-          "color": "#E85D2A"
+          "color": "#E85D2A",
+          "sounds": [
+            "./assets/sounds/alarm_classic.wav",
+            "./assets/sounds/alarm_sunrise.wav",
+            "./assets/sounds/alarm_bell.wav",
+            "./assets/sounds/alarm_pulse.wav"
+          ]
         }
-      ]
-    ]
+      ],
+      "expo-audio"
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "91ee7c09-f1df-4e36-85ae-52851140b244"
+      }
+    }
   }
 }

@@ -4,10 +4,15 @@ import {
   AndroidNotificationVisibility,
 } from 'expo-notifications';
 import { Platform } from 'react-native';
-import type { DailyTask } from '@/types/task';
+import {
+  DEFAULT_ALARM_TONE,
+  DEFAULT_VIBRATION_MODE,
+  getAlarmToneOption,
+  getVibrationOption,
+} from '@/constants/alarmOptions';
+import type { AlarmTone, DailyTask, VibrationMode } from '@/types/task';
 import { formatTime12h, parseDateKey, parseTime24 } from '@/utils/date';
 
-const ALARM_CHANNEL_ID = 'daily-tasks-alarms';
 const TIMER_CHANNEL_ID = 'daily-tasks-rest-timer';
 
 let handlerConfigured = false;
@@ -26,26 +31,46 @@ export function configureNotifications(): void {
   });
 }
 
-export async function ensureNotificationChannels(): Promise<void> {
-  if (Platform.OS !== 'android') return;
+/**
+ * Android 8+ locks sound & vibration per channel ID.
+ * Creating a dedicated channel per (tone, vibration) combo ensures the user's
+ * exact tone and vibration choice actually plays on the lock screen.
+ */
+export async function ensureAlarmChannel(
+  tone: AlarmTone = DEFAULT_ALARM_TONE,
+  vibration: VibrationMode = DEFAULT_VIBRATION_MODE
+): Promise<string> {
+  const channelId = `alarm_v2_${tone}_${vibration}`;
+  if (Platform.OS !== 'android') return channelId;
 
-  await Notifications.setNotificationChannelAsync(ALARM_CHANNEL_ID, {
-    name: 'Task Alarms & Reminders',
+  const toneOpt = getAlarmToneOption(tone);
+  const vibeOpt = getVibrationOption(vibration);
+
+  await Notifications.setNotificationChannelAsync(channelId, {
+    name: `Alarm • ${toneOpt.label} (${vibeOpt.label} vibe)`,
     importance: AndroidImportance.MAX,
-    vibrationPattern: [0, 350, 200, 350, 200, 500],
+    sound: toneOpt.notificationSound,
+    enableVibrate: vibeOpt.enabled,
+    vibrationPattern: vibeOpt.enabled ? vibeOpt.pattern : undefined,
     lightColor: '#E85D2A',
-    sound: 'default',
-    enableVibrate: true,
     lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
     bypassDnd: true,
   });
+
+  return channelId;
+}
+
+export async function ensureNotificationChannels(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+
+  await ensureAlarmChannel(DEFAULT_ALARM_TONE, DEFAULT_VIBRATION_MODE);
 
   await Notifications.setNotificationChannelAsync(TIMER_CHANNEL_ID, {
     name: 'Workout Rest Timer',
     importance: AndroidImportance.HIGH,
     vibrationPattern: [0, 250, 150, 250],
     lightColor: '#4F46E5',
-    sound: 'default',
+    sound: 'alarm_pulse.wav',
     enableVibrate: true,
   });
 }
@@ -95,10 +120,37 @@ export async function cancelTaskAlarms(notificationIds?: string[]): Promise<void
   );
 }
 
+/**
+ * Generates up to `maxCount` upcoming Date occurrences at exact hour:minute:second
+ * for everyday or specific-weekday tasks when second > 0.
+ */
+function getUpcomingExactDates(
+  hour: number,
+  minute: number,
+  second: number,
+  allowedWeekdays: number[] | null,
+  maxCount = 7
+): Date[] {
+  const results: Date[] = [];
+  const nowMs = Date.now();
+  const base = new Date();
+  base.setHours(hour, minute, second, 0);
+
+  for (let offsetDays = 0; offsetDays < 35 && results.length < maxCount; offsetDays++) {
+    const candidate = new Date(base);
+    candidate.setDate(base.getDate() + offsetDays);
+    if (candidate.getTime() <= nowMs + 1500) continue;
+    if (allowedWeekdays && !allowedWeekdays.includes(candidate.getDay())) {
+      continue;
+    }
+    results.push(candidate);
+  }
+  return results;
+}
+
 export async function scheduleTaskAlarms(task: DailyTask): Promise<string[]> {
   if (Platform.OS === 'web') return [];
 
-  // Always clear previously scheduled notifications for this task
   await cancelTaskAlarms(task.notificationIds);
 
   if (!task.alarmEnabled || !task.time) {
@@ -111,7 +163,13 @@ export async function scheduleTaskAlarms(task: DailyTask): Promise<string[]> {
   const granted = await requestNotificationPermissions();
   if (!granted) return [];
 
-  const { hour, minute } = parsedTime;
+  const tone = task.alarmTone ?? DEFAULT_ALARM_TONE;
+  const vibration = task.alarmVibration ?? DEFAULT_VIBRATION_MODE;
+  const toneOpt = getAlarmToneOption(tone);
+  const vibeOpt = getVibrationOption(vibration);
+  const channelId = await ensureAlarmChannel(tone, vibration);
+
+  const { hour, minute, second } = parsedTime;
   const formattedTime = formatTime12h(task.time);
   const bodyPreview =
     task.checklist.length > 0
@@ -123,9 +181,9 @@ export async function scheduleTaskAlarms(task: DailyTask): Promise<string[]> {
   const content: Notifications.NotificationContentInput = {
     title: `⏰ ${task.title}`,
     body: bodyPreview,
-    sound: 'default',
+    sound: toneOpt.notificationSound ?? false,
     priority: 'max',
-    vibrate: [0, 350, 200, 350, 200, 500],
+    vibrate: vibeOpt.enabled ? vibeOpt.pattern : undefined,
     color: '#E85D2A',
     interruptionLevel: 'timeSensitive',
     data: {
@@ -137,7 +195,39 @@ export async function scheduleTaskAlarms(task: DailyTask): Promise<string[]> {
   const scheduledIds: string[] = [];
 
   try {
-    if (task.repeatMode === 'everyday') {
+    if (task.repeatMode === 'once' && task.specificDate) {
+      const targetDate = parseDateKey(task.specificDate);
+      targetDate.setHours(hour, minute, second, 0);
+      if (targetDate.getTime() > Date.now() + 1500) {
+        const id = await Notifications.scheduleNotificationAsync({
+          content,
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DATE,
+            date: targetDate,
+            delivery: 'alarmClock',
+            channelId: Platform.OS === 'android' ? channelId : undefined,
+          },
+        });
+        scheduledIds.push(id);
+      }
+    } else if (second > 0) {
+      // Exact-second recurring alarms: schedule the next 7 exact occurrences
+      const allowed =
+        task.repeatMode === 'weekdays' ? (task.weekdays ?? []) : null;
+      const dates = getUpcomingExactDates(hour, minute, second, allowed, 7);
+      for (const exactDate of dates) {
+        const id = await Notifications.scheduleNotificationAsync({
+          content,
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DATE,
+            date: exactDate,
+            delivery: 'alarmClock',
+            channelId: Platform.OS === 'android' ? channelId : undefined,
+          },
+        });
+        scheduledIds.push(id);
+      }
+    } else if (task.repeatMode === 'everyday') {
       const id = await Notifications.scheduleNotificationAsync({
         content,
         trigger: {
@@ -145,7 +235,7 @@ export async function scheduleTaskAlarms(task: DailyTask): Promise<string[]> {
           hour,
           minute,
           delivery: 'alarmClock',
-          channelId: Platform.OS === 'android' ? ALARM_CHANNEL_ID : undefined,
+          channelId: Platform.OS === 'android' ? channelId : undefined,
         },
       });
       scheduledIds.push(id);
@@ -162,22 +252,7 @@ export async function scheduleTaskAlarms(task: DailyTask): Promise<string[]> {
             hour,
             minute,
             delivery: 'alarmClock',
-            channelId: Platform.OS === 'android' ? ALARM_CHANNEL_ID : undefined,
-          },
-        });
-        scheduledIds.push(id);
-      }
-    } else if (task.repeatMode === 'once' && task.specificDate) {
-      const targetDate = parseDateKey(task.specificDate);
-      targetDate.setHours(hour, minute, 0, 0);
-      if (targetDate.getTime() > Date.now() + 2000) {
-        const id = await Notifications.scheduleNotificationAsync({
-          content,
-          trigger: {
-            type: Notifications.SchedulableTriggerInputTypes.DATE,
-            date: targetDate,
-            delivery: 'alarmClock',
-            channelId: Platform.OS === 'android' ? ALARM_CHANNEL_ID : undefined,
+            channelId: Platform.OS === 'android' ? channelId : undefined,
           },
         });
         scheduledIds.push(id);
@@ -198,12 +273,21 @@ export async function scheduleSnoozeAlarm(
   const granted = await requestNotificationPermissions();
   if (!granted) return null;
 
+  const tone = task.alarmTone ?? DEFAULT_ALARM_TONE;
+  const vibration = task.alarmVibration ?? DEFAULT_VIBRATION_MODE;
+  const toneOpt = getAlarmToneOption(tone);
+  const vibeOpt = getVibrationOption(vibration);
+  const channelId = await ensureAlarmChannel(tone, vibration);
+
   try {
     const id = await Notifications.scheduleNotificationAsync({
       content: {
         title: `⏰ Snoozed: ${task.title}`,
         body: 'Time to get started on this task!',
-        sound: 'default',
+        sound: toneOpt.notificationSound ?? false,
+        priority: 'max',
+        vibrate: vibeOpt.enabled ? vibeOpt.pattern : undefined,
+        color: '#E85D2A',
         interruptionLevel: 'timeSensitive',
         data: {
           type: 'task-alarm',
@@ -211,10 +295,10 @@ export async function scheduleSnoozeAlarm(
         },
       },
       trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-        seconds: Math.max(5, Math.round(minutes * 60)),
-        repeats: false,
-        channelId: Platform.OS === 'android' ? ALARM_CHANNEL_ID : undefined,
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: new Date(Date.now() + Math.max(5, Math.round(minutes * 60)) * 1000),
+        delivery: 'alarmClock',
+        channelId: Platform.OS === 'android' ? channelId : undefined,
       },
     });
     return id;
@@ -237,7 +321,7 @@ export async function scheduleRestTimerDoneNotification(
       content: {
         title: '💪 Rest Complete!',
         body: `Next set ready — ${label}`,
-        sound: 'default',
+        sound: 'alarm_pulse.wav',
         interruptionLevel: 'timeSensitive',
         data: { type: 'rest-timer' },
       },

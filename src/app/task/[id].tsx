@@ -14,6 +14,10 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  getAlarmToneOption,
+  getVibrationOption,
+} from '@/constants/alarmOptions';
 import { CATEGORY_META, COLORS, SHADOW } from '@/constants/theme';
 import { useTasks } from '@/context/TaskContext';
 import {
@@ -190,7 +194,9 @@ export default function TaskDetailScreen() {
                     {task.time ? formatTime12h(task.time) : 'No time set'}
                   </Text>
                   <Text style={styles.alarmStripSub}>
-                    {task.alarmEnabled ? 'Alarm reminder ON' : 'Alarm OFF'}
+                    {task.alarmEnabled
+                      ? `${getAlarmToneOption(task.alarmTone).label} • ${getVibrationOption(task.alarmVibration).label} vibe`
+                      : 'Alarm OFF'}
                   </Text>
                 </View>
               </View>

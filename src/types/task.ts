@@ -8,6 +8,16 @@ export type TaskCategory =
   | 'reminder'
   | 'personal';
 
+export type AlarmTone =
+  | 'classic'
+  | 'sunrise'
+  | 'bell'
+  | 'pulse'
+  | 'default'
+  | 'silent';
+
+export type VibrationMode = 'normal' | 'strong' | 'heartbeat' | 'off';
+
 export interface ChecklistItem {
   id: string;
   text: string;
@@ -26,9 +36,11 @@ export interface DailyTask {
   title: string;
   notes: string;
   category: TaskCategory;
-  /** 24-hour time string "HH:mm", e.g. "06:30" */
+  /** 24-hour time string "HH:mm" or "HH:mm:ss", e.g. "06:30:15" */
   time?: string;
   alarmEnabled: boolean;
+  alarmTone?: AlarmTone;
+  alarmVibration?: VibrationMode;
   repeatMode: RepeatMode;
   /** Local date string "YYYY-MM-DD" when repeatMode === 'once' */
   specificDate?: string;

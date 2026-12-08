@@ -10,6 +10,7 @@ import React, {
 } from 'react';
 import { Platform } from 'react-native';
 import { buildSeedTasks } from '@/data/seedTasks';
+import { startAlarmRing, stopAlarmSound } from '@/services/alarmAudio';
 import {
   cancelNotificationById,
   cancelTaskAlarms,
@@ -36,6 +37,7 @@ import {
   createId,
   getTodayKey,
   isTaskScheduledForDate,
+  parseTime24,
   sortTasksForDay,
 } from '@/utils/date';
 import {
@@ -184,13 +186,29 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
         setNotificationPermission(freshStatus);
 
         if (granted) {
-          const needsSync = initialTasks.some(
-            (t) => t.alarmEnabled && t.time && (!t.notificationIds || t.notificationIds.length === 0)
-          );
+          const needsSync = initialTasks.some((t) => {
+            if (!t.alarmEnabled || !t.time) return false;
+            const parsed = parseTime24(t.time);
+            const hasExactSecondsRecurring =
+              t.repeatMode !== 'once' && Boolean(parsed && parsed.second > 0);
+            return (
+              hasExactSecondsRecurring ||
+              !t.notificationIds ||
+              t.notificationIds.length === 0
+            );
+          });
           if (needsSync) {
             const synced = await Promise.all(
               initialTasks.map(async (t) => {
-                if (t.alarmEnabled && t.time && (!t.notificationIds || t.notificationIds.length === 0)) {
+                if (!t.alarmEnabled || !t.time) return t;
+                const parsed = parseTime24(t.time);
+                const hasExactSecondsRecurring =
+                  t.repeatMode !== 'once' && Boolean(parsed && parsed.second > 0);
+                if (
+                  hasExactSecondsRecurring ||
+                  !t.notificationIds ||
+                  t.notificationIds.length === 0
+                ) {
                   const ids = await scheduleTaskAlarms(t);
                   return { ...t, notificationIds: ids };
                 }
@@ -676,6 +694,18 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
     [logs, persistLogs]
   );
 
+  // Play looping alarm audio + vibration whenever ringingTask is open
+  useEffect(() => {
+    if (ringingTask) {
+      void startAlarmRing(ringingTask.alarmTone, ringingTask.alarmVibration);
+    } else {
+      stopAlarmSound();
+    }
+    return () => {
+      stopAlarmSound();
+    };
+  }, [ringingTask]);
+
   const triggerAlarmPreview = useCallback((task: DailyTask) => {
     triggerWarningHaptic();
     setRingingTask(task);
@@ -683,6 +713,7 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
 
   const dismissRingingAlarm = useCallback(
     (focusTask = true) => {
+      stopAlarmSound();
       if (focusTask && ringingTask) {
         setSelectedDateState(getTodayKey());
         setHighlightedTaskId(ringingTask.id);
@@ -695,6 +726,7 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
 
   const snoozeRingingAlarm = useCallback(
     async (minutes = 5) => {
+      stopAlarmSound();
       if (ringingTask) {
         await scheduleSnoozeAlarm(ringingTask, minutes);
       }

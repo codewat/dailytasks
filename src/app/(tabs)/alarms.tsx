@@ -11,6 +11,10 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  getAlarmToneOption,
+  getVibrationOption,
+} from '@/constants/alarmOptions';
 import { CATEGORY_META, COLORS, SHADOW } from '@/constants/theme';
 import { useTasks } from '@/context/TaskContext';
 import type { DailyTask } from '@/types/task';
@@ -70,7 +74,12 @@ export default function AlarmsScreen() {
           <Text style={styles.alarmTitle} numberOfLines={1}>
             {task.title}
           </Text>
-          <Text style={styles.alarmSchedule}>{getScheduleSummary(task)}</Text>
+          <Text style={styles.alarmSchedule}>
+            {getScheduleSummary(task)}
+            {task.alarmEnabled
+              ? ` • ${getAlarmToneOption(task.alarmTone).label} • ${getVibrationOption(task.alarmVibration).label} vibe`
+              : ''}
+          </Text>
         </View>
 
         <View style={styles.alarmControls}>

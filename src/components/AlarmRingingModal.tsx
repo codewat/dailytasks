@@ -2,6 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  getAlarmToneOption,
+  getVibrationOption,
+} from '@/constants/alarmOptions';
 import { CATEGORY_META, COLORS } from '@/constants/theme';
 import { useTasks } from '@/context/TaskContext';
 import { formatTime12h, getTodayKey } from '@/utils/date';
@@ -43,7 +47,8 @@ export function AlarmRingingModal() {
               color={meta.color}
             />
             <Text style={[styles.catText, { color: meta.color }]}>
-              {meta.label} Alarm
+              {meta.label} • {getAlarmToneOption(ringingTask.alarmTone).label} •{' '}
+              {getVibrationOption(ringingTask.alarmVibration).label} vibe
             </Text>
           </View>
 

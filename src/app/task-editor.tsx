@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -15,12 +15,25 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { TimePickerRow } from '@/components/TimePickerRow';
+import {
+  ALARM_TONE_OPTIONS,
+  DEFAULT_ALARM_TONE,
+  DEFAULT_VIBRATION_MODE,
+  VIBRATION_OPTIONS,
+} from '@/constants/alarmOptions';
 import { CATEGORY_META, COLORS } from '@/constants/theme';
 import { useTasks } from '@/context/TaskContext';
+import {
+  previewAlarmTone,
+  previewVibrationMode,
+  stopAlarmSound,
+} from '@/services/alarmAudio';
 import type {
+  AlarmTone,
   ChecklistItem,
   RepeatMode,
   TaskCategory,
+  VibrationMode,
   WorkoutExercise,
 } from '@/types/task';
 import {
@@ -58,11 +71,23 @@ export default function TaskEditorScreen() {
     existing?.category ?? (defaultAlarmParam === 'true' ? 'reminder' : 'routine')
   );
   const [time, setTime] = useState<string | undefined>(
-    existing ? existing.time : defaultAlarmParam === 'true' ? '06:30' : '07:00'
+    existing ? existing.time : defaultAlarmParam === 'true' ? '06:30:00' : '07:00:00'
   );
   const [alarmEnabled, setAlarmEnabled] = useState<boolean>(
     existing ? existing.alarmEnabled : defaultAlarmParam === 'true'
   );
+  const [alarmTone, setAlarmTone] = useState<AlarmTone>(
+    existing?.alarmTone ?? DEFAULT_ALARM_TONE
+  );
+  const [alarmVibration, setAlarmVibration] = useState<VibrationMode>(
+    existing?.alarmVibration ?? DEFAULT_VIBRATION_MODE
+  );
+
+  useEffect(() => {
+    return () => {
+      stopAlarmSound();
+    };
+  }, []);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>(
     existing?.repeatMode ?? 'everyday'
   );
@@ -141,13 +166,16 @@ export default function TaskEditorScreen() {
     }
 
     setIsSaving(true);
+    stopAlarmSound();
     try {
       const payload = {
         title: trimmedTitle,
         notes: notes.trim(),
         category,
-        time: alarmEnabled ? time ?? '06:30' : time,
-        alarmEnabled: Boolean(alarmEnabled && (time ?? '06:30')),
+        time: alarmEnabled ? time ?? '06:30:00' : time,
+        alarmEnabled: Boolean(alarmEnabled && (time ?? '06:30:00')),
+        alarmTone,
+        alarmVibration,
         repeatMode,
         specificDate: repeatMode === 'once' ? specificDate : undefined,
         weekdays: repeatMode === 'weekdays' ? weekdays : undefined,
@@ -299,7 +327,7 @@ export default function TaskEditorScreen() {
                 value={alarmEnabled}
                 onValueChange={(val) => {
                   setAlarmEnabled(val);
-                  if (val && !time) setTime('06:30');
+                  if (val && !time) setTime('06:30:00');
                 }}
                 trackColor={{
                   false: COLORS.borderStrong,
@@ -308,6 +336,100 @@ export default function TaskEditorScreen() {
                 thumbColor={alarmEnabled ? COLORS.primary : '#F4F4F5'}
               />
             </View>
+
+            {alarmEnabled ? (
+              <View style={styles.alarmCustomizeBox}>
+                {/* Alarm Tone Selector */}
+                <View style={styles.subHeaderRow}>
+                  <Text style={styles.subFieldLabel}>Alarm Tone</Text>
+                  <Text style={styles.tapHint}>Tap a tone to preview</Text>
+                </View>
+                <View style={styles.toneGrid}>
+                  {ALARM_TONE_OPTIONS.map((tone) => {
+                    const active = alarmTone === tone.id;
+                    return (
+                      <Pressable
+                        key={tone.id}
+                        onPress={() => {
+                          setAlarmTone(tone.id);
+                          void previewAlarmTone(tone.id);
+                        }}
+                        style={[
+                          styles.toneCard,
+                          active && styles.toneCardActive,
+                        ]}
+                      >
+                        <View style={styles.toneCardTop}>
+                          <Ionicons
+                            name={tone.icon as keyof typeof Ionicons.glyphMap}
+                            size={16}
+                            color={active ? COLORS.primary : COLORS.inkSecondary}
+                          />
+                          {tone.asset ? (
+                            <Ionicons
+                              name="volume-high-outline"
+                              size={14}
+                              color={active ? COLORS.primary : COLORS.inkMuted}
+                            />
+                          ) : null}
+                        </View>
+                        <Text
+                          style={[
+                            styles.toneCardLabel,
+                            active && styles.toneCardLabelActive,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {tone.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {/* Vibration Selector */}
+                <View style={[styles.subHeaderRow, { marginTop: 6 }]}>
+                  <Text style={styles.subFieldLabel}>Vibration</Text>
+                  <Text style={styles.tapHint}>Tap to feel pattern</Text>
+                </View>
+                <View style={styles.vibeRow}>
+                  {VIBRATION_OPTIONS.map((vibe) => {
+                    const active = alarmVibration === vibe.id;
+                    return (
+                      <Pressable
+                        key={vibe.id}
+                        onPress={() => {
+                          setAlarmVibration(vibe.id);
+                          previewVibrationMode(vibe.id);
+                        }}
+                        style={[
+                          styles.vibePill,
+                          active && styles.vibePillActive,
+                        ]}
+                      >
+                        <Ionicons
+                          name={
+                            vibe.enabled
+                              ? 'phone-portrait-outline'
+                              : 'ban-outline'
+                          }
+                          size={14}
+                          color={active ? COLORS.white : COLORS.inkSecondary}
+                        />
+                        <Text
+                          style={[
+                            styles.vibePillText,
+                            active && styles.vibePillTextActive,
+                          ]}
+                        >
+                          {vibe.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
           </View>
 
           {/* Schedule (Everyday / Specific Days / One-Time Date) */}
@@ -760,6 +882,88 @@ const styles = StyleSheet.create({
   alarmSwitchSub: {
     fontSize: 12,
     color: COLORS.inkMuted,
+  },
+  alarmCustomizeBox: {
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    gap: 8,
+  },
+  subHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  subFieldLabel: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.inkSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  tapHint: {
+    fontSize: 11,
+    color: COLORS.inkMuted,
+    fontWeight: '500',
+  },
+  toneGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  toneCard: {
+    width: '48%',
+    backgroundColor: COLORS.background,
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    gap: 4,
+  },
+  toneCardActive: {
+    backgroundColor: COLORS.primarySoft,
+    borderColor: COLORS.primary,
+  },
+  toneCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  toneCardLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.ink,
+  },
+  toneCardLabelActive: {
+    color: COLORS.primaryDark,
+  },
+  vibeRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  vibePill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: COLORS.background,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+  },
+  vibePillActive: {
+    backgroundColor: COLORS.ink,
+    borderColor: COLORS.ink,
+  },
+  vibePillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.inkSecondary,
+  },
+  vibePillTextActive: {
+    color: COLORS.white,
   },
   segmentRow: {
     flexDirection: 'row',

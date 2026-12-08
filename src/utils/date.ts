@@ -77,33 +77,49 @@ export function formatMonthYear(year: number, monthIndex: number): string {
   return `${FULL_MONTHS[monthIndex]} ${year}`;
 }
 
-export function formatTime12h(time24?: string): string {
-  if (!time24) return 'Anytime';
-  const [hStr, mStr] = time24.split(':');
-  const h = Number(hStr);
-  const m = Number(mStr);
-  if (Number.isNaN(h) || Number.isNaN(m)) return time24;
-  const suffix = h >= 12 ? 'PM' : 'AM';
-  const hour12 = h % 12 === 0 ? 12 : h % 12;
-  return `${hour12}:${pad2(m)} ${suffix}`;
-}
-
-export function parseTime24(time24?: string): { hour: number; minute: number } | null {
+export function parseTime24(
+  time24?: string
+): { hour: number; minute: number; second: number } | null {
   if (!time24) return null;
-  const [hStr, mStr] = time24.split(':');
-  const hour = Number(hStr);
-  const minute = Number(mStr);
+  const parts = time24.split(':');
+  const hour = Number(parts[0]);
+  const minute = Number(parts[1]);
+  const second = parts.length >= 3 ? Number(parts[2]) : 0;
   if (
     Number.isNaN(hour) ||
     Number.isNaN(minute) ||
+    Number.isNaN(second) ||
     hour < 0 ||
     hour > 23 ||
     minute < 0 ||
-    minute > 59
+    minute > 59 ||
+    second < 0 ||
+    second > 59
   ) {
     return null;
   }
-  return { hour, minute };
+  return { hour, minute, second };
+}
+
+export function normalizeTime24(time24?: string): string {
+  const parsed = parseTime24(time24);
+  if (!parsed) return '99:99:99';
+  return `${pad2(parsed.hour)}:${pad2(parsed.minute)}:${pad2(parsed.second)}`;
+}
+
+export function formatTime12h(
+  time24?: string,
+  alwaysShowSeconds = false
+): string {
+  if (!time24) return 'Anytime';
+  const parsed = parseTime24(time24);
+  if (!parsed) return time24;
+  const suffix = parsed.hour >= 12 ? 'PM' : 'AM';
+  const hour12 = parsed.hour % 12 === 0 ? 12 : parsed.hour % 12;
+  const showSec = alwaysShowSeconds || parsed.second > 0;
+  return showSec
+    ? `${hour12}:${pad2(parsed.minute)}:${pad2(parsed.second)} ${suffix}`
+    : `${hour12}:${pad2(parsed.minute)} ${suffix}`;
 }
 
 export function formatSeconds(totalSeconds: number): string {
@@ -130,7 +146,7 @@ export function isTaskScheduledForDate(task: DailyTask, dateKey: string): boolea
 export function sortTasksForDay(tasks: DailyTask[]): DailyTask[] {
   return [...tasks].sort((a, b) => {
     if (a.time && b.time) {
-      const cmp = a.time.localeCompare(b.time);
+      const cmp = normalizeTime24(a.time).localeCompare(normalizeTime24(b.time));
       if (cmp !== 0) return cmp;
     } else if (a.time && !b.time) {
       return -1;
