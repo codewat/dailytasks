@@ -9,7 +9,6 @@ import React, {
   useState,
 } from 'react';
 import { Platform } from 'react-native';
-import { buildSeedTasks } from '@/data/seedTasks';
 import { startAlarmRing, stopAlarmSound } from '@/services/alarmAudio';
 import {
   cancelNotificationById,
@@ -82,6 +81,7 @@ interface TaskContextValue {
   addTask: (input: NewTaskInput) => Promise<DailyTask>;
   updateTask: (taskId: string, updates: Partial<NewTaskInput>) => Promise<void>;
   deleteTask: (taskId: string) => Promise<void>;
+  clearAllTasks: () => Promise<void>;
   toggleTaskAlarm: (taskId: string) => Promise<void>;
 
   // Daily progress actions
@@ -143,22 +143,29 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
 
     let mounted = true;
     (async () => {
-      const [{ tasks: storedTasks, wasSeeded }, storedLogs, permStatus] =
-        await Promise.all([
-          loadTasksFromStorage(),
-          loadLogsFromStorage(),
-          getNotificationPermissionStatus(),
-        ]);
+      const [storedTasks, storedLogs, permStatus] = await Promise.all([
+        loadTasksFromStorage(),
+        loadLogsFromStorage(),
+        getNotificationPermissionStatus(),
+      ]);
 
       if (!mounted) return;
       setNotificationPermission(permStatus);
 
+      // Clean out any legacy starter/seed tasks from previous versions
+      const legacySeedTasks = storedTasks.filter((t) =>
+        t.id.startsWith('seed_')
+      );
       let initialTasks = storedTasks;
-      if (!wasSeeded && storedTasks.length === 0) {
-        initialTasks = buildSeedTasks();
+      if (legacySeedTasks.length > 0) {
+        await Promise.all(
+          legacySeedTasks.map((t) => cancelTaskAlarms(t.notificationIds))
+        );
+        initialTasks = storedTasks.filter((t) => !t.id.startsWith('seed_'));
         await saveTasksToStorage(initialTasks);
       }
 
+      if (!mounted) return;
       setTasks(initialTasks);
       setLogs(storedLogs);
 
@@ -427,6 +434,16 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
     },
     [highlightedTaskId, persistTasks]
   );
+
+  const clearAllTasks = useCallback(async (): Promise<void> => {
+    await Promise.all(
+      tasksRef.current.map((t) => cancelTaskAlarms(t.notificationIds))
+    );
+    persistTasks([]);
+    persistLogs({});
+    setHighlightedTaskId(null);
+    triggerMediumHaptic();
+  }, [persistLogs, persistTasks]);
 
   const toggleTaskAlarm = useCallback(
     async (taskId: string): Promise<void> => {
@@ -752,6 +769,7 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
       addTask,
       updateTask,
       deleteTask,
+      clearAllTasks,
       toggleTaskAlarm,
       toggleTaskDone,
       toggleChecklistItem,
@@ -786,6 +804,7 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
       addTask,
       updateTask,
       deleteTask,
+      clearAllTasks,
       toggleTaskAlarm,
       toggleTaskDone,
       toggleChecklistItem,

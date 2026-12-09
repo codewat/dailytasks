@@ -3,6 +3,8 @@ import { router } from 'expo-router';
 import React, { useMemo } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -25,6 +27,7 @@ import { triggerSelectionHaptic } from '@/utils/haptics';
 export default function DailyTasksScreen() {
   const {
     isLoaded,
+    tasks,
     selectedDate,
     setSelectedDate,
     highlightedTaskId,
@@ -33,6 +36,7 @@ export default function DailyTasksScreen() {
     getDayLog,
     toggleTaskDone,
     toggleChecklistItem,
+    clearAllTasks,
     restTimer,
   } = useTasks();
 
@@ -58,6 +62,27 @@ export default function DailyTasksScreen() {
     setSelectedDate(dateKey);
   };
 
+  const handleClearAll = () => {
+    if (Platform.OS === 'web') {
+      void clearAllTasks();
+      return;
+    }
+    Alert.alert(
+      'Clear All Tasks?',
+      'Remove all tasks and cancel all scheduled alarms?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear All',
+          style: 'destructive',
+          onPress: () => {
+            void clearAllTasks();
+          },
+        },
+      ]
+    );
+  };
+
   if (!isLoaded) {
     return (
       <SafeAreaView style={styles.loadingWrap}>
@@ -77,11 +102,23 @@ export default function DailyTasksScreen() {
           <Text style={styles.dateSubtitle}>{formatFullDate(selectedDate)}</Text>
         </View>
 
-        <View style={styles.progressBadge}>
-          <Text style={styles.progressNumber}>
-            {completedCount}/{dayTasks.length}
-          </Text>
-          <Text style={styles.progressLabel}>Done</Text>
+        <View style={styles.headerRight}>
+          {tasks.length > 0 ? (
+            <Pressable
+              onPress={handleClearAll}
+              hitSlop={8}
+              style={styles.clearAllBtn}
+              accessibilityLabel="Clear all tasks"
+            >
+              <Ionicons name="trash-outline" size={18} color={COLORS.danger} />
+            </Pressable>
+          ) : null}
+          <View style={styles.progressBadge}>
+            <Text style={styles.progressNumber}>
+              {completedCount}/{dayTasks.length}
+            </Text>
+            <Text style={styles.progressLabel}>Done</Text>
+          </View>
         </View>
       </View>
 
@@ -353,6 +390,21 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.inkMuted,
     marginTop: 2,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  clearAllBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: COLORS.dangerSoft,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   progressBadge: {
     backgroundColor: COLORS.surface,
